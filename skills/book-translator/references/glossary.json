@@ -1,0 +1,139 @@
+{
+  "version": "1.0",
+  "last_updated": "2026-03-12",
+  "description": "中英翻译术语表示例",
+  "terms": [
+    {
+      "source": "Machine Learning",
+      "target": "机器学习",
+      "context": "技术术语"
+    },
+    {
+      "source": "Deep Learning",
+      "target": "深度学习",
+      "context": "技术术语"
+    },
+    {
+      "source": "Neural Network",
+      "target": "神经网络",
+      "context": "技术术语"
+    },
+    {
+      "source": "Transformer",
+      "target": "Transformer",
+      "context": "模型名称，保持原文"
+    },
+    {
+      "source": "Self-Attention",
+      "target": "自注意力机制",
+      "context": "技术概念"
+    },
+    {
+      "source": "Token",
+      "target": "token",
+      "context": "保持原文，加括号说明"
+    },
+    {
+      "source": "Prompt",
+      "target": "提示词",
+      "context": "AI 领域术语"
+    },
+    {
+      "source": "Fine-tuning",
+      "target": "微调",
+      "context": "技术术语"
+    },
+    {
+      "source": "Hallucination",
+      "target": "幻觉",
+      "context": "AI 特有含义，加括号说明"
+    },
+    {
+      "source": "Alignment",
+      "target": "对齐",
+      "context": "AI 安全领域术语"
+    },
+    {
+      "source": "RLHF",
+      "target": "基于人类反馈的强化学习",
+      "context": "缩写，首次出现"
+    },
+    {
+      "source": "RAG",
+      "target": "检索增强生成",
+      "context": "技术术语"
+    },
+    {
+      "source": "Embedding",
+      "target": "嵌入/向量化",
+      "context": "根据上下文选择"
+    },
+    {
+      "source": "Foundation Model",
+      "target": "基础模型",
+      "context": "AI 术语"
+    },
+    {
+      "source": "LLM",
+      "target": "大语言模型",
+      "context": "缩写"
+    },
+    {
+      "source": "GPU",
+      "target": "GPU",
+      "context": "保持原文"
+    }
+  ],
+  "names": [
+    {
+      "name": "John Smith",
+      "translation": "约翰·史密斯",
+      "type": "person"
+    },
+    {
+      "name": "OpenAI",
+      "translation": "OpenAI",
+      "type": "organization",
+      "note": "保持原文"
+    },
+    {
+      "name": "Anthropic",
+      "translation": "Anthropic",
+      "type": "organization",
+      "note": "保持原文"
+    },
+    {
+      "name": "MIT",
+      "translation": "麻省理工学院",
+      "type": "organization"
+    },
+    {
+      "name": "Stanford University",
+      "translation": "斯坦福大学",
+      "type": "organization"
+    }
+  ],
+  "abbreviations": [
+    {
+      "abbr": "AI",
+      "full": "Artificial Intelligence",
+      "target": "人工智能"
+    },
+    {
+      "abbr": "NLP",
+      "full": "Natural Language Processing",
+      "target": "自然语言处理"
+    },
+    {
+      "abbr": "CV",
+      "full": "Computer Vision",
+      "target": "计算机视觉"
+    }
+  ],
+  "rules": {
+    "person_name_first_mention": "首次出现时标注原文，如：约翰·史密斯（John Smith）",
+    "technical_term_first_mention": "首次出现可保留原文并加括号说明",
+    "organization_name": "知名机构保持原文",
+    "book_title": "书名保持原文或使用已出版译本"
+  }
+}
