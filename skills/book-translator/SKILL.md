@@ -101,15 +101,15 @@ name: book-translator
 
 ## 精细翻译工作流（Refined）
 
-### Step 0: 创建工作目录
+### Step 0: 创建工作目录 + 初始化进度
 
-1. 根据文件名创建翻译文件夹：`/workspace/trans/<文章名>/`
-2. 所有翻译相关输出都保存在该文件夹：
-   - 术语表
-   - 原文
-   - 翻译版本
-   - 对比分析
-   - 最终译文
+1. 创建翻译文件夹：`/workspace/trans/<文章名>/`
+2. 解析源文件（EPUB/TXT），获取章节列表
+3. **初始化进度追踪器**（`ProgressTracker`）
+   - 生成 `progress.json`，记录每章状态：pending / translating / review / done / skipped
+   - 进度自动保存，每章完成后更新
+   - 支持断点续翻：重启后自动跳过已完成章节
+4. 所有翻译相关输出都保存在该文件夹
 
 ### Step 1: 内置模型初次翻译 + 术语提取
 
@@ -220,6 +220,61 @@ name: book-translator
 3. 优化表达
 4. 保持风格一致
 5. 保存最终译文到工作目录
+
+### Step 10: 全书一致性扫描（Direction 1 新增）
+
+全书翻译完成后，运行 `ConsistencyChecker`：
+
+```bash
+python3 scripts/consistency_checker.py /workspace/trans/<书名>/
+```
+
+扫描内容：
+- **术语一致性**：同一英文词是否全书记法统一
+- **歧义一致性**：歧义选择（amb-1/amb-2 等）是否全文一致
+- **疑似漏译**：是否有整段英文未翻译
+- **格式问题**：标点、引号混用等
+
+输出 `07-consistency-report.md`，高危问题优先处理。
+
+---
+
+## 分章节渐进翻译（Direction 3 新增）
+
+书籍（EPUB）等长文本建议分章节推进，每章独立完成后自动保存进度。
+
+### 工作流程
+
+1. **启动**：`/translate book.epub --mode refined`（自动检测章节并初始化）
+2. **逐章翻译**：每章依次经过 Step 1 → 1.5 → 2 → 3 → 4 → 5 → 6 → 7 → 8 → 9
+3. **进度自动保存**：每章完成后 `progress.json` 更新，章节状态流转：
+   - `pending` → `translating` → `review` → `done`
+4. **歧义确认（Step 1.5）**：可按章节做，也可在第一章统一确认后全文复用
+5. **断点续翻**：`/translate book.epub --resume` 自动跳过已完成章节
+
+### 进度追踪脚本
+
+```bash
+# 查看进度
+python3 scripts/progress_tracker.py /workspace/trans/<书名>/ --report
+
+# 手动标记某章完成
+python3 scripts/progress_tracker.py /workspace/trans/<书名>/ --done ch03
+```
+
+### 生成全书进度报告
+
+Simon 说"查看进度"时，运行 `tracker.report()`，输出示例：
+
+```
+📖 翻译进度报告
+总章节：12 | ✅ 完成：3 | ⏭ 跳过：0 | 🔄 进行中：1 | 📊 25.0%
+✅ [ch01] Introduction — 650词
+✅ [ch02] The Basic Facts — 1200词
+🔄 [ch03] Memory and Mind 进行中...
+⏳ [ch04] Consciousness
+...
+```
 
 1. 对照原文，逐句检查是否有遗漏
 2. 确保融合后的内容包含所有原文信息
@@ -536,7 +591,8 @@ Simon 批量回复：`2:A 3:B`（只需回复需要确认的条目，自动解�
 | `01-ambiguity-candidates.md` | 歧义候选列表 | ✅ | ✅（含确认结果）|
 | `02-glossary.md` | 术语表（译前版）| ✅ | ✅ |
 | `04-ambiguity-log.md` | 歧义选择记录 | ✅ | — |
-| `05-terminology-check.md` | 一致性扫描报告 | ✅ | — |
+| `05-consistency-report.md` | 全书一致性扫描报告 | ✅ | — |
+| `progress.json` | 分章节进度追踪 | ✅ | 实时更新 |
 | `06-bilingual-view.html` | 左右对照 HTML（检查版）| ✅ | — |
 | `final/bilingual-view.html` | 左右对照 HTML（交付版）| ✅ | ✅ |
 | `final/translation.md` | 最终译文 | ✅ | ✅ |
@@ -575,7 +631,9 @@ viewer.generate(chapters, "output.html", mode="delivery")
 |------|------|
 | `epub_preprocessor.py` | 解析 EPUB，返回章节列表（标准库实现）|
 | `epub_reconstructor.py` | 将译文章节重打包为 EPUB（开发中）|
-| `ambiguity_checker.py` | 歧义候选检测 + 一致性扫描 |
+| `ambiguity_checker.py` | 歧义候选检测 |
+| `consistency_checker.py` | 全书一致性扫描（Direction 1）|
+| `progress_tracker.py` | 分章节进度追踪（Direction 3）|
 | `term_base.py` | 跨翻译持久术语库（`~/.book-translator/terms.json`）|
 | `bilingual_viewer.py` | 生成左右对照 HTML |
 | `translation_logger.py` | 过程日志写入 |
