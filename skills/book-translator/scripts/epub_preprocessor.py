@@ -210,8 +210,29 @@ class EpubPreprocessor:
         html = re.sub(r"<nav[^>]*>[\s\S]*?</nav>", "", html, flags=re.IGNORECASE)
         return html.strip()
 
+    def _clean_extracted_text(self, text: str) -> str:
+        """
+        清理 EPUB / HTML 提取后的残留格式。
+        处理：[text](url)、[1] 引用角标、反斜杠转义、HTML 实体。
+        """
+        # [text](url) → text
+        text = re.sub(r"\[([^\]]+)\]\([^\)]+\)", r"\1", text)
+        # [1] [2] 等 Wikipedia 引用角标
+        text = re.sub(r"\[\d+\]", "", text)
+        # 残留反斜杠转义（\' \" \* \\）
+        text = re.sub(r"\\(['\"\\*_])", r"\1", text)
+        # HTML 实体
+        text = text.replace("&nbsp;", " ").replace("&amp;", "&")
+        text = text.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", '"')
+        # 折叠多余空格
+        text = re.sub(r"[ \t]+", " ", text)
+        return text.strip()
+
     def _html_to_text(self, html: str) -> str:
-        """HTML 转纯文本，保留段落和换行。"""
+        """
+        HTML 转纯文本，保留段落和换行。
+        同时注入段落锚点 §[Pxxx]¶，用于翻译后语义对齐。
+        """
         text = re.sub(r"<br\s*/?>", "\n", html, flags=re.IGNORECASE)
         text = re.sub(r"</p>", "\n\n", text, flags=re.IGNORECASE)
         text = re.sub(r"</div>", "\n", text, flags=re.IGNORECASE)
@@ -219,12 +240,23 @@ class EpubPreprocessor:
         text = re.sub(r"</li>", "\n", text, flags=re.IGNORECASE)
         # 移除剩余标签
         text = re.sub(r"<[^>]+>", "", text)
-        # 清理实体
-        text = text.replace("&nbsp;", " ").replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", '"')
+        # 清理实体 + 格式残留
+        text = self._clean_extracted_text(text)
         # 折叠空白
-        text = re.sub(r"[ \t]+", " ", text)
         text = re.sub(r"\n{3,}", "\n\n", text).strip()
-        return text
+        # 注入段落锚点
+        lines = text.split("\n\n")
+        anchored_lines = []
+        for i, line in enumerate(lines):
+            line = line.strip()
+            if not line:
+                continue
+            if re.match(r"§\[P\d+\]¶", line):
+                anchored_lines.append(line)
+            else:
+                seq = str(i + 1).zfill(3)
+                anchored_lines.append(f"§[P{seq}]¶{line}")
+        return "\n\n".join(anchored_lines)
 
 
 if __name__ == "__main__":

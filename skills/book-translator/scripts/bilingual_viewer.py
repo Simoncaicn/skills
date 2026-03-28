@@ -4,15 +4,22 @@ bilingual_viewer.py
 生成左右双语对照 HTML 页面。
 inspection 模式：原文术语高亮、歧义标注。
 delivery 模式：纯净对照，无调试信息。
+
+语义对齐：支持 §[Pxxx]¶ 段落锚点注入，
+翻译时锚点被保留，生成 HTML 时按锚点配对中英文，
+不受段落数量差异和顺序变化影响。
 """
 
 import os
+import re
 import html as _html
 
 
 class BilingualViewer:
     MODE_INSPECTION = "inspection"
     MODE_DELIVERY = "delivery"
+
+    ANCHOR_RE = re.compile(r"§\[P(\d+)\]¶(.*)", re.DOTALL)
 
     def __init__(self, book_title: str = "翻译对照"):
         self.book_title = book_title
@@ -66,12 +73,21 @@ class BilingualViewer:
                 f'<tr class="chapter-header"><td colspan="2">'
                 f'<strong>{title_esc}</strong></td></tr>'
             )
-            originals = ch.get("original", [])
-            translations = ch.get("translated", [])
-            pairs = list(zip(originals, translations))
-            for orig, trans in pairs:
-                orig_clean = orig.strip()
-                trans_clean = trans.strip()
+            # 支持两种调用方式：
+            #  (a) original_raw + translated_raw：完整文本（含锚点），走锚点配对
+            #  (b) original + translated：段落数组列表，走传统位置配对
+            orig_text = ch.get("original_raw", "")
+            trans_text = ch.get("translated_raw", "")
+            if orig_text and trans_text:
+                pairs = self._pair_by_anchors(orig_text, trans_text)
+            else:
+                # 传统数组模式（向后兼容）
+                originals = ch.get("original", [])
+                translations = ch.get("translated", [])
+                pairs = list(zip(originals, translations))
+            for (orig_clean, trans_clean) in pairs:
+                orig_clean = orig_clean.strip()
+                trans_clean = trans_clean.strip()
                 if not orig_clean and not trans_clean:
                     continue
                 if is_inspection:
@@ -90,6 +106,100 @@ class BilingualViewer:
                 )
         return "\n".join(parts)
 
+    # ── 锚点配对 ────────────────────────────────────────
+
+    @staticmethod
+    def _extract_paragraphs(text: str) -> list[tuple[str, str]]:
+        """
+        从含锚点的文本中提取段落。
+        返回: list of (anchor_id, clean_text)
+          anchor_id: "001", "002", ...
+          clean_text: 去除锚点前缀后的段落文本（已 strip）
+        """
+        paragraphs = []
+        for chunk in text.split("\n\n"):
+            chunk = chunk.strip()
+            if not chunk:
+                continue
+            m = BilingualViewer.ANCHOR_RE.match(chunk)
+            if m:
+                aid = m.group(1)
+                # group(2) = (.*) 捕获的锚点后正文内容
+                body = m.group(2).strip()
+                paragraphs.append((aid, body))
+            else:
+                # 无锚点段落：标记为 UNK，维持内容不丢失
+                paragraphs.append((f"UNK{len(paragraphs):03d}", chunk))
+        return paragraphs
+
+    @staticmethod
+    def _pair_by_anchors(orig_text: str, trans_text: str) -> list[tuple[str, str]] | None:
+        """
+        按段落锚点配对中英文。
+        成功返回 [(orig_clean, trans_clean), ...]；失败返回 None 触发降级。
+        """
+        orig_paras = BilingualViewer._extract_paragraphs(orig_text)
+        trans_paras = BilingualViewer._extract_paragraphs(trans_text)
+        if not orig_paras or not trans_paras:
+            return None
+
+        # 建立锚点字典（key = 锚点ID，value = 段落正文）
+        trans_map = {aid: text for aid, text in trans_paras}
+
+        pairs = []
+        unmatched = []
+        for aid, orig_body in orig_paras:
+            if aid in trans_map:
+                pairs.append((orig_body, trans_map[aid]))
+            else:
+                unmatched.append((aid, orig_body))
+
+        # ① 锚点完全匹配：100% 正确
+        if not unmatched:
+            return pairs
+
+        # ② 有未匹配段落：相似度填补
+        if unmatched:
+            sim_pairs = BilingualViewer._similarity_fill(unmatched, trans_paras)
+            pairs.extend(sim_pairs)
+
+        # ③ 检测配对质量
+        total = len(orig_paras)
+        # 有效配对 = 译文非空的配对数
+        valid = sum(1 for _, t in pairs if t)
+        return pairs  # 始终返回配对结果（含空译文也行，生成HTML时跳过空行）
+
+    @staticmethod
+    def _similarity_fill(unmatched: list, trans_paras: list) -> list[tuple[str, str]]:
+        """
+        对无法用锚点配对的段落，使用文本相似度匹配。
+        仅用于锚点缺失（agent 漏加了锚点）的降级处理。
+        """
+        try:
+            from difflib import SequenceMatcher
+        except ImportError:
+            return [(orig, "") for _, orig in unmatched]
+
+        used_trans_indices = set()
+        result = []
+        for _, orig_text in unmatched:
+            best_score = 0
+            best_idx = -1
+            for i, (_, trans_text) in enumerate(trans_paras):
+                if i in used_trans_indices:
+                    continue
+                score = SequenceMatcher(None, orig_text, trans_text).ratio()
+                if score > best_score:
+                    best_score = score
+                    best_idx = i
+            if best_score > 0.4 and best_idx != -1:
+                _, best_trans = trans_paras[best_idx]
+                used_trans_indices.add(best_idx)
+                result.append((orig_text, best_trans))
+            else:
+                result.append((orig_text, ""))
+        return result
+
     def _highlight(self, text: str, highlights: dict) -> str:
         """
         在原文文本中插入 <mark> 高亮标签。
@@ -99,7 +209,6 @@ class BilingualViewer:
           3. 合并：&lt;mark&gt; + 转义后的term + &lt;/mark&gt;
         浏览器看到 &lt;mark&gt; 就渲染为 <mark>，看到 &amp; 就渲染为 &。
         """
-        import re
         escaped = _html.escape(text)
         for term in sorted(highlights.keys(), key=lambda x: -len(x)):
             esc_term = self._mark_escape(term)
@@ -114,7 +223,7 @@ class BilingualViewer:
     @staticmethod
     def _mark_escape(text: str) -> str:
         """
-        将 < > & \" 四个字符转成 HTML 实体。
+        将 < > & " 四个字符转成 HTML 实体。
         用于 mark 标签内部，使其被浏览器渲染为正确字符。
         例如: "a & b" → "a &amp; b"
         """
